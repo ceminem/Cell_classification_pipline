@@ -1006,8 +1006,14 @@ class CollageGUI:
             self.root.after(0, lambda: messagebox.showerror(APP_TITLE, tb.splitlines()[-1]))
 
     def _saved(self, path, size):
+        stored = ce.read_project(path) is not None
         self.info.config(text=f"Saved {size[0]} x {size[1]} px  ->  {path}")
-        messagebox.showinfo(APP_TITLE, f"Saved:\n{path}\n\n{size[0]} x {size[1]} px")
+        messagebox.showinfo(
+            APP_TITLE, f"Saved:\n{path}\n\n{size[0]} x {size[1]} px"
+            + ("\n\nRows, labels and settings are stored in the image (and in "
+               f"{os.path.basename(ce.sidecar_path(path))} next to it): open it with "
+               "'Open collage...' or drop it on the preview to change it later."
+               if stored else "\n\nWARNING: the collage settings could not be stored."))
 
     def _batch(self):
         parent = filedialog.askdirectory(
@@ -1194,11 +1200,12 @@ def _project_methods():
         if not proj or not proj.get("rows"):
             messagebox.showinfo(
                 APP_TITLE,
-                f"{os.path.basename(path)} has no collage information.\n\n"
-                "Only collages saved with this version of the collage builder\n"
-                "carry it (settings, rows and labels inside the image). Copies\n"
-                "made by PowerPoint, Word or a screenshot lose it - use the file\n"
-                "that was saved here.")
+                f"{os.path.basename(path)} has no collage information, and there is no "
+                f"{os.path.basename(ce.sidecar_path(path))} next to it.\n\n"
+                "Only collages saved with the current collage builder carry it "
+                "(the save message then says so). Copies re-saved by other programs, "
+                "shrunk by an upload, pasted into PowerPoint or screenshots lose it - "
+                "use the file that was saved here, or keep its .collage.json beside it.")
             return False
         self._apply_project(proj, path)
         return True

@@ -1609,7 +1609,9 @@ the image file: all settings, every row (also the unticked ones) with its
 images, order, label and tick, and the plate layout text - as zlib-compressed
 JSON in a field the format already has (PNG text chunk `collage_project`,
 TIFF ImageDescription, JPEG comment, WEBP XMP; `collage_engine.save` /
-`read_project`). *Open collage…*, dragging the image onto the builder
+`read_project`), and as plain JSON in `<image name>.collage.json` next to it,
+for when another program, an upload or a copy strips the image's metadata.
+The save message confirms that the recipe was stored. *Open collage…*, dragging the image onto the builder
 (tkinterdnd2; also inside the pipeline window) or Ctrl+V with a copied path
 restores it exactly, so a smaller version (untick rows) or a changed one
 needs no relabelling. If the image folder was moved, the images are looked

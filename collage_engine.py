@@ -750,8 +750,33 @@ def decode_project(text):
         return None
 
 
+def sidecar_path(path):
+    """<image>.collage.json next to the image: the same project as plain
+    JSON, for when the image itself loses its metadata (re-saved by another
+    program, shrunk by an upload, copied into PowerPoint)."""
+    return os.path.splitext(path)[0] + ".collage.json"
+
+
 def read_project(path):
-    """The collage project stored in an image saved by save(), or None."""
+    """The collage project stored in an image saved by save() - inside the
+    file, else in its .collage.json next to it - or None."""
+    p = _read_embedded(path)
+    if p:
+        return p
+    sc = sidecar_path(path)
+    if os.path.isfile(sc):
+        try:
+            import json
+            with open(sc, encoding="utf-8") as fh:
+                d = json.load(fh)
+            if isinstance(d, dict) and d.get("rows"):
+                return d
+        except (OSError, ValueError):
+            pass
+    return None
+
+
+def _read_embedded(path):
     try:
         with Image.open(path) as im:
             cands = [im.info.get(PROJECT_KEY), im.info.get("comment"),
@@ -815,6 +840,13 @@ def save(canvas, path, cfg: CollageConfig, project=None):
             write(flat, lossless=True)
         else:
             write(flat, dpi=cfg.dpi)
+    if project:
+        try:
+            import json
+            with open(sidecar_path(path), "w", encoding="utf-8") as fh:
+                json.dump(project, fh, ensure_ascii=False, indent=1)
+        except OSError:
+            pass                                   # the copy inside the image remains
     return path
 
 
