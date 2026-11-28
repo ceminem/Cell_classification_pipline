@@ -615,6 +615,7 @@ class CollageGUI:
         name = r["name"]
         fr = ttk.Frame(self.row_holder)
         fr.pack(fill="x", pady=1)
+        self.root.after_idle(lambda fr=fr: fr.winfo_exists() and self._dnd_register(fr))
         en = tk.BooleanVar(value=True)
         ttk.Checkbutton(fr, variable=en, command=self._request_preview).pack(side="left")
         rb = ttk.Radiobutton(fr, text=name, value=name, variable=self.sel_row, width=12)
@@ -1148,31 +1149,105 @@ def _project_methods():
             self.open_collage(p)
 
     def _enable_drop(self):
-        """Drag & drop of a saved collage (needs tkinterdnd2; also works when
-        the builder sits inside the pipeline window). Ctrl+V takes a copied
-        path."""
-        try:
-            from tkinterdnd2 import TkinterDnD, DND_FILES
-            try:
-                TkinterDnD._require(self.root)
-            except Exception:
-                pass                               # already loaded (TkinterDnD root)
-            for w in (self.canvas, self.row_canvas, self.container):
-                try:
-                    w.drop_target_register(DND_FILES)
-                    w.dnd_bind("<<Drop>>", self._on_drop)
-                except Exception:
-                    pass
-            self._dnd = True
-        except Exception:
-            self._dnd = False
+        """Drag & drop of a saved collage anywhere on the builder (also inside
+        the pipeline window). Needs tkinterdnd2: installed in the background
+        on first start if it is missing. Ctrl+V takes a copied path."""
         for w in (self.canvas, self.row_canvas):
             w.bind("<Control-v>", self._on_paste)
             w.bind("<Button-1>", lambda e, w=w: w.focus_set(), add="+")
         if not self.embedded:
             self.root.bind("<Control-v>", self._on_paste, add="+")
+        self._dnd = False
+        if self._load_dnd():
+            return
+
+        def install():
+            import subprocess
+            ok = False
+            flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+            # plain install; "--user" when Python sits in a protected folder
+            for extra in ([], ["--user"]):
+                try:
+                    r = subprocess.run([sys.executable, "-m", "pip", "install", "-q",
+                                        *extra, "tkinterdnd2"], capture_output=True,
+                                       text=True, timeout=300, creationflags=flags)
+                    ok = r.returncode == 0
+                except Exception:
+                    ok = False
+                if ok:
+                    break
+            self.root.after(0, lambda: self._dnd_installed(ok))
+
+        threading.Thread(target=install, daemon=True).start()
+
+    def _dnd_installed(self, ok):
+        import importlib
+        import site
+        importlib.invalidate_caches()
+        try:                                       # a fresh --user folder
+            up = site.getusersitepackages()
+            if os.path.isdir(up) and up not in sys.path:
+                sys.path.append(up)
+        except Exception:
+            pass
+        if ok and self._load_dnd():
+            self.info.config(text="Drag & drop is ready: drop a saved collage anywhere here.")
+        else:
+            self.info.config(text="Drag & drop is not available (could not install "
+                                  "tkinterdnd2) - use 'Open collage...' or Ctrl+V.")
+
+    def _load_dnd(self):
+        try:
+            from tkinterdnd2 import TkinterDnD, DND_FILES
+        except Exception:
+            return False
+        try:
+            TkinterDnD._require(self.root)
+        except Exception:
+            pass                                   # already loaded (TkinterDnD root)
+        self._dnd_type = DND_FILES
+        self._dnd = True
+        self._dnd_register()
+        return True
+
+    def _dnd_register(self, widget=None):
+        """Every widget of the builder accepts the drop: in Tk each widget is
+        its own window, so a frame alone would not catch a drop on its
+        children. Called again whenever the row list is rebuilt."""
+        if not getattr(self, "_dnd", False):
+            return
+        todo = [widget or self.container]
+        while todo:
+            w = todo.pop()
+            todo.extend(w.winfo_children())
+            if getattr(w, "_collage_drop", False):
+                continue
+            try:
+                w.drop_target_register(self._dnd_type)
+                w.dnd_bind("<<Drop>>", self._on_drop)
+                w.dnd_bind("<<DropEnter>>", self._on_drop_enter)
+                w.dnd_bind("<<DropLeave>>", self._on_drop_leave)
+                w._collage_drop = True
+            except Exception:
+                pass
+
+    def _on_drop_enter(self, event):
+        self.canvas.configure(highlightthickness=3, highlightbackground="#2f7de1")
+        if not getattr(self, "_drop_hint", False):
+            self._drop_hint = True
+            self._info_before = self.info.cget("text")
+            self.info.config(text="Release to open this collage")
+        return getattr(event, "action", None)
+
+    def _on_drop_leave(self, event=None):
+        self.canvas.configure(highlightthickness=0)
+        if getattr(self, "_drop_hint", False):
+            self._drop_hint = False
+            self.info.config(text=getattr(self, "_info_before", ""))
+        return getattr(event, "action", None)
 
     def _on_drop(self, event):
+        self._on_drop_leave()
         files = list(self.root.tk.splitlist(event.data))
         if files:
             self.open_collage(files[0])

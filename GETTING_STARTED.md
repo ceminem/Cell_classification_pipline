@@ -198,8 +198,9 @@ fluorescence, merge), row labels, column headers and a calibrated scale bar.
    figure per subfolder. *Overlay 2 images…* and *Scale bar (1 image)…* on the
    Source tab make single panels.
 6. **Change a finished collage later** (e.g. show fewer samples): *Open
-   collage…* on the Source tab, or drag the saved collage image onto the
-   preview. All rows, labels and settings come back; untick the rows you do
+   collage…* on the Source tab, or drag the saved collage image anywhere onto
+   the collage builder (the preview gets a blue frame; drag & drop is
+   installed by itself the first time, which needs internet once). All rows, labels and settings come back; untick the rows you do
    not want and save again. Keep the file saved here (and the
    `.collage.json` next to it) - a copy pasted into PowerPoint, sent through
    a chat or re-saved elsewhere loses the information inside the image.

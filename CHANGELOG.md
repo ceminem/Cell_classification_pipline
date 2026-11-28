@@ -16,7 +16,10 @@ percentages) of stitched fields change after re-segmenting.
   drag & drop onto the builder (also in the pipeline window) or Ctrl+V with
   a copied path restores it - untick rows for a smaller version without
   labelling again. Moved image folders are found or asked for. Rescanning
-  the same folder keeps labels. `tkinterdnd2` added to requirements.
+  the same folder keeps labels. `tkinterdnd2` added to requirements and
+  installed by the builder itself on first start if missing; the whole
+  builder accepts the drop (blue frame while dragging). The recipe is also
+  written to `<image>.collage.json` next to the image.
 - **Counting area in the Cell count tab** (`roi_editor.py`): after counting,
   draw the area to count with the mouse - rectangle, polygon or freehand
   lasso, several shapes per image, zoom and pan, live count / area / density
