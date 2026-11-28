@@ -1613,8 +1613,11 @@ TIFF ImageDescription, JPEG comment, WEBP XMP; `collage_engine.save` /
 for when another program, an upload or a copy strips the image's metadata.
 The save message confirms that the recipe was stored. *Open collage…*, dragging the image onto the builder
 (tkinterdnd2; also inside the pipeline window) or Ctrl+V with a copied path
-restores it exactly, so a smaller version (untick rows) or a changed one
-needs no relabelling. If the image folder was moved, the images are looked
+restores it. Two ways: *Open collage…* (or a drop while nothing is
+loaded) brings back the whole collage, its own images included; a drop while
+images are loaded (or *Labels from collage…*) takes over only the row labels
+- matched by row name, then by XY position / well id - and the column
+headers, leaving the loaded images, ticks, order and settings alone. If the image folder was moved, the images are looked
 for relative to the folder the collage lies in, otherwise the builder asks
 for the new location. Copies made by PowerPoint, Word or screenshots lose the
 recipe - keep the saved file. Rescanning the same folder (e.g. switching the

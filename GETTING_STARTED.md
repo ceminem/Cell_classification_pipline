@@ -197,10 +197,14 @@ fluorescence, merge), row labels, column headers and a calibrated scale bar.
 5. **Output** → *Save figure…* (PNG/TIFF/JPEG/WEBP, DPI), or *Batch* for one
    figure per subfolder. *Overlay 2 images…* and *Scale bar (1 image)…* on the
    Source tab make single panels.
-6. **Change a finished collage later** (e.g. show fewer samples): *Open
-   collage…* on the Source tab, or drag the saved collage image anywhere onto
-   the collage builder (the preview gets a blue frame; drag & drop is
-   installed by itself the first time, which needs internet once). All rows, labels and settings come back; untick the rows you do
+6. **Reuse the labels of an earlier collage:** load your images as usual,
+   then drag the saved collage onto the builder (or *Labels from collage…*).
+   Only its row labels and column headers are taken over - matched by row
+   name, well or XY position; your images, ticks and order stay. (Drag &
+   drop is installed by itself the first time, which needs internet once;
+   the preview gets a blue frame while dragging.)
+   To get a whole collage back as it was - its own images, rows, labels and
+   settings - use *Open collage…* (or drop it while nothing is loaded). All rows, labels and settings come back; untick the rows you do
    not want and save again. Keep the file saved here (and the
    `.collage.json` next to it) - a copy pasted into PowerPoint, sent through
    a chat or re-saved elsewhere loses the information inside the image.

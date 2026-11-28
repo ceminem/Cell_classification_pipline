@@ -18,7 +18,10 @@ percentages) of stitched fields change after re-segmenting.
   labelling again. Moved image folders are found or asked for. Rescanning
   the same folder keeps labels. `tkinterdnd2` added to requirements and
   installed by the builder itself on first start if missing; the whole
-  builder accepts the drop (blue frame while dragging). The recipe is also
+  builder accepts the drop (blue frame while dragging). Dropping a collage
+  while images are loaded takes over only its labels (row labels by name /
+  well / XY position, column headers); *Labels from collage…* does the
+  same; *Open collage…* restores the whole collage and asks first. The recipe is also
   written to `<image>.collage.json` next to the image.
 - **Counting area in the Cell count tab** (`roi_editor.py`): after counting,
   draw the area to count with the mouse - rectangle, polygon or freehand

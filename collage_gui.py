@@ -99,13 +99,17 @@ class ToolTip:
             self.tip = None
 
 
-OPEN_TIP = ("Open a collage saved with this program (PNG, TIFF, JPEG or WEBP).\n"
-            "Every saved collage carries its settings, all rows (also the\n"
-            "unticked ones), their order and labels - so you get it back as it\n"
-            "was and can untick rows to make a smaller version without\n"
-            "labelling again. You can also drag the image onto this window,\n"
-            "or copy its path (Explorer: Shift + right-click > Copy as path)\n"
-            "and press Ctrl+V here.")
+LABELS_TIP = ("Take the row labels and column headers of a collage saved with\n"
+              "this program and use them for the images loaded NOW (rows are\n"
+              "matched by name, well or XY position). Your images, ticks, order\n"
+              "and settings stay. Same as dragging a collage onto the builder\n"
+              "while images are loaded.")
+OPEN_TIP = ("Open a WHOLE collage saved with this program (PNG, TIFF, JPEG or\n"
+            "WEBP): its images, all rows (also the unticked ones), order, labels\n"
+            "and settings. This replaces the images loaded now (you are asked).\n"
+            "Dragging a collage onto the builder instead: with images loaded\n"
+            "only its labels are taken over; with nothing loaded the whole\n"
+            "collage opens. Ctrl+V with a copied path works the same way.")
 
 
 class CollageGUI:
@@ -193,12 +197,12 @@ class CollageGUI:
         ttk.Button(r, text="Browse...", command=self._pick_folder).pack(side="left")
         r = ttk.Frame(box)
         r.pack(fill="x", padx=6, pady=(0, 4))
-        b = ttk.Button(r, text="Open collage...", command=self._open_collage_dialog)
+        b = ttk.Button(r, text="Labels from collage...", command=self._labels_dialog)
         b.pack(side="left")
+        ToolTip(b, LABELS_TIP)
+        b = ttk.Button(r, text="Open collage...", command=self._open_collage_dialog)
+        b.pack(side="left", padx=4)
         ToolTip(b, OPEN_TIP)
-        ttk.Label(r, text="or drop one on the preview", foreground="#666",
-                  font=("Segoe UI", 8))\
-            .pack(side="left", padx=6)
         r = ttk.Frame(box)
         r.pack(fill="x", padx=6, pady=(0, 4))
         ttk.Label(r, text="Use:").pack(side="left")
@@ -1145,8 +1149,80 @@ def _project_methods():
             title="Collage saved with this program",
             filetypes=[("Images", "*.png *.tif *.tiff *.jpg *.jpeg *.webp"),
                        ("All files", "*.*")])
+        if not p:
+            return
+        if self.rows and not messagebox.askyesno(
+                APP_TITLE,
+                "Open the whole collage - its images, rows, labels and settings - "
+                "instead of the images loaded now?\n\n"
+                "To take only its labels for the images loaded now, drag the "
+                "collage onto the builder instead (or use 'Labels from collage...')."):
+            return
+        self.open_collage(p)
+
+    def _labels_dialog(self):
+        p = filedialog.askopenfilename(
+            title="Collage whose labels to use",
+            filetypes=[("Images", "*.png *.tif *.tiff *.jpg *.jpeg *.webp"),
+                       ("All files", "*.*")])
         if p:
-            self.open_collage(p)
+            self.import_labels(p)
+
+    def _take_collage(self, path):
+        """Drop / paste: with images loaded only the LABELS are taken over;
+        with nothing loaded the whole collage is opened."""
+        if self.rows:
+            self.import_labels(path)
+        else:
+            self.open_collage(path)
+
+    def import_labels(self, path):
+        """Row labels (matched by row name / well / position) and the column
+        headers of a saved collage, applied to the images loaded now. Images,
+        ticks, order and all other settings stay as they are."""
+        proj = ce.read_project(path)
+        if not proj or not proj.get("rows"):
+            return self.open_collage(path)          # shows the "no information" note
+        import re
+
+        def keys(name):
+            n = str(name).strip().lower()
+            out = [n, re.sub(r"[\s_\-]+", "", n)]
+            for pat in (r"xy\s*0*(\d+)", r"(?<![a-z])([a-h])\s*0*(\d{1,2})(?!\d)"):
+                m = re.findall(pat, n)
+                if m:
+                    last = m[-1]
+                    out.append(pat[:2] + ("".join(last) if isinstance(last, tuple) else last))
+            return out
+
+        src = {}
+        for r in proj["rows"]:
+            for k in keys(r["name"]):
+                src.setdefault(k, r.get("label", r["name"]))
+        hits, missing = 0, []
+        for r in self.rows:
+            lab = next((src[k] for k in keys(r["name"]) if k in src), None)
+            if lab is None:
+                missing.append(r["name"])
+                continue
+            self.row_labels[r["name"]].set(lab)
+            r["label"] = lab
+            hits += 1
+        cols = (proj.get("config") or {}).get("column_labels")
+        if cols:
+            self.collabels_var.set(", ".join(str(c) for c in cols))
+        self._request_preview()
+        self.info.config(text=f"Labels from {os.path.basename(path)}: {hits} of "
+                              f"{len(self.rows)} rows" + (", column headers" if cols else "")
+                              + " - images unchanged.")
+        if missing:
+            messagebox.showinfo(
+                APP_TITLE,
+                f"Labels taken over for {hits} of {len(self.rows)} rows; the images "
+                "loaded now are unchanged.\n\nNo label in that collage for: "
+                + ", ".join(missing[:15]) + ("..." if len(missing) > 15 else "")
+                + "\n(they keep their label).")
+        return True
 
     def _enable_drop(self):
         """Drag & drop of a saved collage anywhere on the builder (also inside
@@ -1250,7 +1326,7 @@ def _project_methods():
         self._on_drop_leave()
         files = list(self.root.tk.splitlist(event.data))
         if files:
-            self.open_collage(files[0])
+            self._take_collage(files[0])
         return getattr(event, "action", None)
 
     def _on_paste(self, _e=None):
@@ -1266,7 +1342,7 @@ def _project_methods():
         for p in self.root.tk.splitlist(txt.strip()) if txt else []:
             p = p.strip().strip('"')
             if os.path.isfile(p):
-                self.open_collage(p)
+                self._take_collage(p)
                 return "break"
         return None
 
