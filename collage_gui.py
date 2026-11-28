@@ -99,6 +99,15 @@ class ToolTip:
             self.tip = None
 
 
+OPEN_TIP = ("Open a collage saved with this program (PNG, TIFF, JPEG or WEBP).\n"
+            "Every saved collage carries its settings, all rows (also the\n"
+            "unticked ones), their order and labels - so you get it back as it\n"
+            "was and can untick rows to make a smaller version without\n"
+            "labelling again. You can also drag the image onto this window,\n"
+            "or copy its path (Explorer: Shift + right-click > Copy as path)\n"
+            "and press Ctrl+V here.")
+
+
 class CollageGUI:
     def __init__(self, root, parent=None, get_mask_text=None):
         """root: the Tk root. parent: a frame to build into (a tab of the
@@ -170,6 +179,7 @@ class CollageGUI:
         self._build_bar()
         self._build_output()
         self._build_preview(right)
+        self._enable_drop()
 
     def _build_source(self):
         f = self.t_src
@@ -181,6 +191,14 @@ class CollageGUI:
         ttk.Entry(r, textvariable=self.folder_var).pack(side="left", fill="x",
                                                         expand=True, padx=(0, 4))
         ttk.Button(r, text="Browse...", command=self._pick_folder).pack(side="left")
+        r = ttk.Frame(box)
+        r.pack(fill="x", padx=6, pady=(0, 4))
+        b = ttk.Button(r, text="Open collage...", command=self._open_collage_dialog)
+        b.pack(side="left")
+        ToolTip(b, OPEN_TIP)
+        ttk.Label(r, text="or drop one on the preview", foreground="#666",
+                  font=("Segoe UI", 8))\
+            .pack(side="left", padx=6)
         r = ttk.Frame(box)
         r.pack(fill="x", padx=6, pady=(0, 4))
         ttk.Label(r, text="Use:").pack(side="left")
@@ -432,6 +450,9 @@ class CollageGUI:
         a = ttk.Frame(f)
         a.pack(fill="x", padx=6, pady=10)
         ttk.Button(a, text="Save figure...", command=self._save).pack(side="left")
+        b = ttk.Button(a, text="Open collage...", command=self._open_collage_dialog)
+        b.pack(side="left", padx=(6, 0))
+        ToolTip(b, OPEN_TIP)
         ttk.Button(a, text="Batch: every subfolder",
                    command=self._batch).pack(side="left", padx=6)
         ToolTip(a, "Batch treats each immediate subfolder of the chosen folder\n"
@@ -453,7 +474,8 @@ class CollageGUI:
         self.canvas.pack(fill="both", expand=True, padx=6, pady=6)
         self.canvas.bind("<Configure>", lambda e: self._redraw())
 
-        self.info = ttk.Label(b, text="Choose a folder to begin.", foreground="#666")
+        self.info = ttk.Label(b, text="Choose a folder to begin - or drop a saved collage "
+                                      "here to edit it again.", foreground="#666")
         self.info.pack(anchor="w", padx=8, pady=(0, 6))
 
     # -------------------------------------------------------- small widgets ---
@@ -506,12 +528,20 @@ class CollageGUI:
             self._scan()
 
     def _scan(self):
+        folder = self.folder_var.get().strip()
+        # rescanning the SAME folder (e.g. overlay switched on/off) keeps the
+        # labels, ticks and order typed so far
+        keep = {}
+        if os.path.normcase(os.path.abspath(folder or ".")) == getattr(self, "_scanned", None):
+            keep = {r["name"]: (i, self.row_labels[r["name"]].get(),
+                                self.row_enabled[r["name"]].get())
+                    for i, r in enumerate(self.rows)
+                    if r["name"] in self.row_labels and r["name"] in self.row_enabled}
         for w in self.row_holder.winfo_children():
             w.destroy()
         self.row_enabled.clear()
         self.row_labels.clear()
 
-        folder = self.folder_var.get().strip()
         if not os.path.isdir(folder):
             ttk.Label(self.row_holder, text="Not a folder.",
                       foreground="#c00000").pack(anchor="w")
@@ -528,8 +558,16 @@ class CollageGUI:
             self.rows = []
             return
 
+        self._scanned = os.path.normcase(os.path.abspath(folder))
+        if keep:
+            self.rows.sort(key=lambda r: keep.get(r["name"], (len(keep),))[0])
+            for r in self.rows:
+                if r["name"] in keep:
+                    r["label"] = keep[r["name"]][1]
         for r in self.rows:
             self._row_widget(r)
+            if r["name"] in keep:
+                self.row_enabled[r["name"]].set(keep[r["name"]][2])
         # calibration from the images (stitched files carry it), so the scale
         # bar is right without typing the number
         px = 0.0
@@ -954,13 +992,14 @@ class CollageGUI:
             return
         self.info.config(text="Rendering at full resolution...")
         self.root.update_idletasks()
-        threading.Thread(target=self._save_worker, args=(cfg, rows, path),
+        project = self._project(cfg)
+        threading.Thread(target=self._save_worker, args=(cfg, rows, path, project),
                          daemon=True).start()
 
-    def _save_worker(self, cfg, rows, path):
+    def _save_worker(self, cfg, rows, path, project=None):
         try:
             canvas = ce.render(cfg, scale=1.0, rows=rows)
-            out = ce.save(canvas, path, cfg)
+            out = ce.save(canvas, path, cfg, project=project)
             self.root.after(0, lambda: self._saved(out, canvas.size))
         except Exception:
             tb = traceback.format_exc()
@@ -986,6 +1025,7 @@ class CollageGUI:
                 + ", ".join(subs[:12]) + ("..." if len(subs) > 12 else "")):
             return
         cfg, _ = self._cfg()
+        self._mask_text_value = self.mask_text.get("1.0", "end").strip()
         threading.Thread(target=self._batch_worker, args=(cfg, parent, subs),
                          daemon=True).start()
 
@@ -998,7 +1038,12 @@ class CollageGUI:
                 rows = ce.discover_rows(sub_cfg)
                 canvas = ce.render(sub_cfg, scale=1.0, rows=rows)
                 ext = ce.OUTPUT_FORMATS[sub_cfg.output_format][1]
-                out = ce.save(canvas, os.path.join(parent, s, "collage" + ext), sub_cfg)
+                proj = self._project(sub_cfg, rows=rows,
+                                     enabled={r["name"]: True for r in rows},
+                                     labels={r["name"]: r["label"] for r in rows},
+                                     mask=self._mask_text_value)
+                out = ce.save(canvas, os.path.join(parent, s, "collage" + ext), sub_cfg,
+                              project=proj)
                 ok.append(os.path.basename(out))
                 self.root.after(0, lambda s=s: self.info.config(text=f"batch: {s} done"))
             except Exception as exc:
@@ -1007,6 +1052,249 @@ class CollageGUI:
         if bad:
             msg += "\n\nFailed:\n" + "\n".join(bad[:10])
         self.root.after(0, lambda: messagebox.showinfo(APP_TITLE, msg))
+
+
+# ------------------------------------------------- reopening a collage ---
+# cfg field -> (GUI variable attribute, kind); kinds: str, bool, num, list, rgb
+_CFG_VARS = [
+    ("blocks_across", "blocks_var", "str"), ("block_gap", "block_gap_var", "num"),
+    ("repeat_column_labels", "repeat_headers_var", "bool"),
+    ("cell_w", "cell_w_var", "num"), ("cell_h", "cell_h_var", "num"),
+    ("fit_mode", "fit_var", "str"), ("grid_gap", "grid_gap_var", "num"),
+    ("outer_pad", "outer_pad_var", "num"),
+    ("column_labels", "collabels_var", "list"),
+    ("column_label_color", "col_color", "rgb"),
+    ("column_label_font_scale", "col_font_scale_var", "num"),
+    ("column_label_margin", "col_margin_var", "num"),
+    ("row_label_w", "row_label_w_var", "num"),
+    ("row_label_font_scale", "row_font_scale_var", "num"),
+    ("row_label_color", "row_color", "rgb"), ("row_label_align", "align_var", "str"),
+    ("scale_bar_enabled", "bar_on_var", "bool"), ("scale_bar_column", "bar_col_var", "num"),
+    ("scale_bar_rows", "barrows_var", "rows"),
+    ("scale_bar_length_um", "bar_um_var", "num"),
+    ("scale_bar_pixels_per_um", "ppum_var", "num"),
+    ("scale_bar_height_px", "bar_h_var", "num"),
+    ("scale_bar_margin", "bar_margin_var", "num"),
+    ("scale_bar_color", "bar_color", "rgb"), ("scale_bar_label", "barlabel_var", "str"),
+    ("exclude_generated", "skip_generated_var", "bool"),
+    ("source_mode", "source_var", "str"), ("overlay", "overlay_var", "bool"),
+    ("overlay_color", "ovcol_var", "str"), ("overlay_bf_percent", "ovbf_var", "num"),
+    ("column_contrast", "col_contrast_var", "bool"),
+    ("transparent_background", "transparent_var", "bool"),
+    ("output_format", "fmt_var", "str"), ("jpeg_quality", "jpeg_q_var", "num"),
+    ("dpi", "dpi_var", "dpi"),
+]
+
+
+def _image_paths(item):
+    """Files behind one cell (a path, or an overlay of several)."""
+    if isinstance(item, dict):
+        return [item.get("bf")] + list(item.get("fl") or [])
+    return [item]
+
+
+def _remap(item, old_root, new_root):
+    def one(p):
+        if not isinstance(p, str):
+            return p
+        try:
+            rel = os.path.relpath(p, old_root)
+        except ValueError:                       # other drive on Windows
+            return p
+        return p if rel.startswith("..") else os.path.join(new_root, rel)
+    if isinstance(item, dict):
+        d = dict(item)
+        d["bf"] = one(d.get("bf"))
+        d["fl"] = [one(x) for x in d.get("fl") or []]
+        return d
+    return one(item)
+
+
+def _project_methods():
+    """Methods added to CollageGUI below (kept together for readability)."""
+
+    def _project(self, cfg, rows=None, enabled=None, labels=None, mask=None):
+        """Everything needed to rebuild this collage: written into the image."""
+        rows = self.rows if rows is None else rows
+        if enabled is None:
+            enabled = {n: v.get() for n, v in self.row_enabled.items()}
+        if labels is None:
+            labels = {n: v.get() for n, v in self.row_labels.items()}
+        if mask is None:
+            mask = self.mask_text.get("1.0", "end").strip()
+        import datetime
+        return {
+            "version": 1, "app": "collage_gui",
+            "saved": datetime.datetime.now().isoformat(timespec="seconds"),
+            "config": cfg.to_dict(),
+            "rows": [{"name": r["name"], "label": labels.get(r["name"], r["label"]),
+                      "images": r["images"], "enabled": bool(enabled.get(r["name"], True))}
+                     for r in rows],
+            "mask_text": mask,
+        }
+
+    def _open_collage_dialog(self):
+        p = filedialog.askopenfilename(
+            title="Collage saved with this program",
+            filetypes=[("Images", "*.png *.tif *.tiff *.jpg *.jpeg *.webp"),
+                       ("All files", "*.*")])
+        if p:
+            self.open_collage(p)
+
+    def _enable_drop(self):
+        """Drag & drop of a saved collage (needs tkinterdnd2; also works when
+        the builder sits inside the pipeline window). Ctrl+V takes a copied
+        path."""
+        try:
+            from tkinterdnd2 import TkinterDnD, DND_FILES
+            try:
+                TkinterDnD._require(self.root)
+            except Exception:
+                pass                               # already loaded (TkinterDnD root)
+            for w in (self.canvas, self.row_canvas, self.container):
+                try:
+                    w.drop_target_register(DND_FILES)
+                    w.dnd_bind("<<Drop>>", self._on_drop)
+                except Exception:
+                    pass
+            self._dnd = True
+        except Exception:
+            self._dnd = False
+        for w in (self.canvas, self.row_canvas):
+            w.bind("<Control-v>", self._on_paste)
+            w.bind("<Button-1>", lambda e, w=w: w.focus_set(), add="+")
+        if not self.embedded:
+            self.root.bind("<Control-v>", self._on_paste, add="+")
+
+    def _on_drop(self, event):
+        files = list(self.root.tk.splitlist(event.data))
+        if files:
+            self.open_collage(files[0])
+        return getattr(event, "action", None)
+
+    def _on_paste(self, _e=None):
+        txt = ""
+        for kind in ("CF_HDROP", "STRING"):
+            try:
+                txt = self.root.clipboard_get(type=kind) if kind != "STRING" \
+                    else self.root.clipboard_get()
+                if txt:
+                    break
+            except tk.TclError:
+                continue
+        for p in self.root.tk.splitlist(txt.strip()) if txt else []:
+            p = p.strip().strip('"')
+            if os.path.isfile(p):
+                self.open_collage(p)
+                return "break"
+        return None
+
+    def open_collage(self, path):
+        proj = ce.read_project(path)
+        if not proj or not proj.get("rows"):
+            messagebox.showinfo(
+                APP_TITLE,
+                f"{os.path.basename(path)} has no collage information.\n\n"
+                "Only collages saved with this version of the collage builder\n"
+                "carry it (settings, rows and labels inside the image). Copies\n"
+                "made by PowerPoint, Word or a screenshot lose it - use the file\n"
+                "that was saved here.")
+            return False
+        self._apply_project(proj, path)
+        return True
+
+    def _apply_project(self, proj, path):
+        cfg = proj.get("config") or {}
+        rows = [dict(r) for r in proj["rows"]]
+        # images moved since? try the folder the collage lies in, then ask
+        missing = [p for r in rows for it in r["images"] for p in _image_paths(it)
+                   if isinstance(p, str) and not os.path.isfile(p)]
+        old_root = cfg.get("main_folder", "")
+        if missing and old_root:
+            cands = [os.path.dirname(os.path.abspath(path)),
+                     os.path.dirname(os.path.dirname(os.path.abspath(path)))]
+            new_root = None
+            for c in cands:
+                for base in (c, os.path.join(c, os.path.basename(old_root.rstrip("\\/")))):
+                    test = [_remap(p, old_root, base) for p in missing[:5]]
+                    if all(isinstance(t, str) and os.path.isfile(t) for t in test):
+                        new_root = base
+                        break
+                if new_root:
+                    break
+            if not new_root:
+                if messagebox.askyesno(
+                        APP_TITLE,
+                        f"{len(missing)} image(s) of this collage are no longer where they "
+                        f"were:\n{old_root}\n\nShow where that folder is now?"):
+                    d = filedialog.askdirectory(title=f"New location of {os.path.basename(old_root)}")
+                    if d:
+                        new_root = d
+            if new_root:
+                for r in rows:
+                    r["images"] = [_remap(it, old_root, new_root) for it in r["images"]]
+                cfg["main_folder"] = new_root
+            still = sum(1 for r in rows for it in r["images"] for p in _image_paths(it)
+                        if isinstance(p, str) and not os.path.isfile(p))
+        else:
+            still = 0
+
+        auto = self.auto_var.get()
+        self.auto_var.set(False)                   # one preview at the end
+        try:
+            for key, attr, kind in _CFG_VARS:
+                if key not in cfg:
+                    continue
+                v = cfg[key]
+                if kind == "rgb":
+                    rgb = [int(x) for x in list(v)[:3]]
+                    setattr(self, attr + "_rgb", rgb)
+                    getattr(self, attr + "_swatch").configure(background="#%02x%02x%02x" % tuple(rgb))
+                    continue
+                var = getattr(self, attr, None)
+                if var is None:
+                    continue
+                if kind == "bool":
+                    var.set(bool(v))
+                elif kind == "list":
+                    var.set(", ".join(str(x) for x in (v or [])))
+                elif kind == "rows":
+                    var.set("all" if v in (None, "all") else ",".join(str(x) for x in v))
+                elif kind == "dpi":
+                    var.set(str((v or [300])[0]))
+                else:
+                    var.set("" if v is None else str(v))
+            self.folder_var.set(cfg.get("main_folder", ""))
+            self.mask_text.delete("1.0", "end")
+            if proj.get("mask_text"):
+                self.mask_text.insert("1.0", proj["mask_text"] + "\n")
+            for w in self.row_holder.winfo_children():
+                w.destroy()
+            self.row_enabled.clear()
+            self.row_labels.clear()
+            self.rows = [{"name": r["name"], "label": r.get("label", r["name"]),
+                          "images": r["images"]} for r in rows]
+            for r, src in zip(self.rows, rows):
+                self._row_widget(r)
+                self.row_enabled[r["name"]].set(bool(src.get("enabled", True)))
+            self._scanned = os.path.normcase(os.path.abspath(cfg.get("main_folder") or "."))
+            self._fmt_changed()
+        finally:
+            self.auto_var.set(auto)
+        n_on = sum(1 for r in rows if r.get("enabled", True))
+        self._scan_note = (f"reopened {os.path.basename(path)} ({proj.get('saved', '')[:10]}): "
+                           f"{n_on} of {len(rows)} rows ticked - untick rows to show fewer")
+        self.info.config(text=self._scan_note[:1].upper() + self._scan_note[1:])
+        self._start_preview() if self.rows else None
+        if still:
+            messagebox.showwarning(APP_TITLE, f"{still} image file(s) of this collage were "
+                                              "not found; those cells stay empty or fail.")
+
+    return {k: v for k, v in locals().items() if callable(v)}
+
+
+for _n, _f in _project_methods().items():
+    setattr(CollageGUI, _n, _f)
 
 
 def main():

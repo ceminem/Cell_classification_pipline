@@ -197,6 +197,11 @@ fluorescence, merge), row labels, column headers and a calibrated scale bar.
 5. **Output** → *Save figure…* (PNG/TIFF/JPEG/WEBP, DPI), or *Batch* for one
    figure per subfolder. *Overlay 2 images…* and *Scale bar (1 image)…* on the
    Source tab make single panels.
+6. **Change a finished collage later** (e.g. show fewer samples): *Open
+   collage…* on the Source tab, or drag the saved collage image onto the
+   preview. All rows, labels and settings come back; untick the rows you do
+   not want and save again. Keep the file saved here - a copy pasted into
+   PowerPoint does not carry the information.
 
 Without the rest of the pipeline (an office PC): `Start Collage Builder.bat`
 opens the same builder on its own; it only needs Python and Pillow.

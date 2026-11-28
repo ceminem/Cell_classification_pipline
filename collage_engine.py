@@ -161,7 +161,15 @@ class CollageConfig:
     @classmethod
     def from_dict(cls, d):
         known = {f for f in cls.__dataclass_fields__}
-        return cls(**{k: v for k, v in (d or {}).items() if k in known})
+        out = {}
+        for k, v in (d or {}).items():
+            if k not in known:
+                continue
+            # JSON turns tuples into lists; colours and dpi must be tuples
+            if isinstance(v, list) and (k.endswith("_color") or k == "dpi"):
+                v = tuple(v)
+            out[k] = v
+        return cls(**out)
 
 
 # ── helpers (preserved from the original) ──────────────────────────────────
@@ -703,28 +711,110 @@ def render_preview(cfg: CollageConfig, max_px=900, rows=None):
     return render(cfg, scale=scale, rows=probe_rows), scale
 
 
-def save(canvas, path, cfg: CollageConfig):
-    """Write the canvas in the configured format, handling alpha correctly."""
+# ── the collage project inside the saved image ─────────────────────────────
+# Every saved collage carries its complete recipe - settings, all rows (also
+# the unticked ones), their order and labels - so dropping the image back into
+# the collage builder restores it for a smaller or changed version without
+# labelling again. Stored as zlib-compressed JSON in a text field the format
+# already has: PNG text chunk, TIFF ImageDescription, JPEG comment, WEBP XMP.
+PROJECT_KEY = "collage_project"
+PROJECT_MARK = "COLLAGEPROJECT1:"
+
+
+def encode_project(project):
+    import base64
+    import json
+    import zlib
+    raw = json.dumps(project, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return PROJECT_MARK + base64.b64encode(zlib.compress(raw, 9)).decode("ascii")
+
+
+def decode_project(text):
+    import base64
+    import json
+    import zlib
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", "replace")
+    if not text:
+        return None
+    i = text.find(PROJECT_MARK)
+    if i < 0:
+        return None
+    blob = text[i + len(PROJECT_MARK):]
+    m = re.match(r"[A-Za-z0-9+/=]+", blob)
+    if not m:
+        return None
+    try:
+        return json.loads(zlib.decompress(base64.b64decode(m.group(0))).decode("utf-8"))
+    except Exception:
+        return None
+
+
+def read_project(path):
+    """The collage project stored in an image saved by save(), or None."""
+    try:
+        with Image.open(path) as im:
+            cands = [im.info.get(PROJECT_KEY), im.info.get("comment"),
+                     im.info.get("xmp"), im.info.get("XML:com.adobe.xmp")]
+            tags = getattr(im, "tag_v2", None)
+            if tags is not None:
+                cands.append(tags.get(270))
+    except Exception:
+        return None
+    for c in cands:
+        p = decode_project(c)
+        if p:
+            return p
+    return None
+
+
+def save(canvas, path, cfg: CollageConfig, project=None):
+    """Write the canvas in the configured format, handling alpha correctly.
+    project: a dict stored inside the file (see read_project)."""
     fmt, ext, has_alpha = OUTPUT_FORMATS[cfg.output_format]
     if not path.lower().endswith(ext):
         path = os.path.splitext(path)[0] + ext
 
+    meta = {}
+    if project:
+        enc = encode_project(project)
+        if fmt == "PNG":
+            from PIL.PngImagePlugin import PngInfo
+            info = PngInfo()
+            info.add_text(PROJECT_KEY, enc, zip=True)
+            meta["pnginfo"] = info
+        elif fmt == "TIFF":
+            meta["description"] = enc
+        elif fmt == "JPEG":
+            if len(enc) < 65000:                 # one JPEG comment segment
+                meta["comment"] = enc.encode("ascii")
+        elif fmt == "WEBP":
+            meta["xmp"] = ('<x:xmpmeta xmlns:x="adobe:ns:meta/">' + enc
+                           + "</x:xmpmeta>").encode("ascii")
+
+    def write(img, **kw):
+        try:
+            img.save(path, format=fmt, **kw, **meta)
+        except TypeError:                        # very old Pillow: no metadata
+            img.save(path, format=fmt, **kw)
+
     if has_alpha and cfg.transparent_background:
         if fmt == "WEBP":
-            canvas.save(path, format=fmt, lossless=True)
+            write(canvas, lossless=True)
         else:
-            canvas.save(path, format=fmt, dpi=cfg.dpi)
+            write(canvas, dpi=cfg.dpi)
     else:
         # flatten onto white - JPEG and TIFF do not carry usable alpha
         flat = Image.new("RGB", canvas.size, (255, 255, 255))
         flat.paste(canvas, mask=canvas.split()[3])
         if fmt == "JPEG":
-            flat.save(path, format=fmt, quality=cfg.jpeg_quality,
-                      subsampling=0, dpi=cfg.dpi)
+            write(flat, quality=cfg.jpeg_quality, subsampling=0, dpi=cfg.dpi)
         elif fmt == "TIFF":
-            flat.save(path, format=fmt, compression="tiff_lzw", dpi=cfg.dpi)
+            write(flat, compression="tiff_lzw", dpi=cfg.dpi)
+        elif fmt == "WEBP":
+            write(flat, lossless=True)
         else:
-            flat.save(path, format=fmt, dpi=cfg.dpi)
+            write(flat, dpi=cfg.dpi)
     return path
 
 

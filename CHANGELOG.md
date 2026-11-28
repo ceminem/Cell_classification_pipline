@@ -11,6 +11,12 @@ stitched images are now segmented at full size: cell numbers (and therefore
 percentages) of stitched fields change after re-segmenting.
 
 ### Added
+- **Reopen a saved collage**: every collage image (PNG/TIFF/JPEG/WEBP) now
+  carries its settings, all rows, order, labels and ticks. *Open collage…*,
+  drag & drop onto the builder (also in the pipeline window) or Ctrl+V with
+  a copied path restores it - untick rows for a smaller version without
+  labelling again. Moved image folders are found or asked for. Rescanning
+  the same folder keeps labels. `tkinterdnd2` added to requirements.
 - **Counting area in the Cell count tab** (`roi_editor.py`): after counting,
   draw the area to count with the mouse - rectangle, polygon or freehand
   lasso, several shapes per image, zoom and pan, live count / area / density

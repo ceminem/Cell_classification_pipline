@@ -1604,6 +1604,20 @@ ignored and the typed value is used. The bar label is kept inside the cell.
 JPEG (flattened onto white), with the chosen DPI. *Batch* writes one figure
 per subfolder of a chosen folder.
 
+**Reopening a collage.** Every saved collage carries its own recipe inside
+the image file: all settings, every row (also the unticked ones) with its
+images, order, label and tick, and the plate layout text - as zlib-compressed
+JSON in a field the format already has (PNG text chunk `collage_project`,
+TIFF ImageDescription, JPEG comment, WEBP XMP; `collage_engine.save` /
+`read_project`). *Open collage…*, dragging the image onto the builder
+(tkinterdnd2; also inside the pipeline window) or Ctrl+V with a copied path
+restores it exactly, so a smaller version (untick rows) or a changed one
+needs no relabelling. If the image folder was moved, the images are looked
+for relative to the folder the collage lies in, otherwise the builder asks
+for the new location. Copies made by PowerPoint, Word or screenshots lose the
+recipe - keep the saved file. Rescanning the same folder (e.g. switching the
+overlay column on or off) now also keeps labels, ticks and order.
+
 **Single panels.** *Overlay 2 images…* (`overlay_editor.py`): two channels,
 each with black/white point, brightness, gamma and colour, combined
 additively; saved directly or, optionally, through Fiji's Merge Channels
