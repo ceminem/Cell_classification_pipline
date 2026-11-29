@@ -1600,6 +1600,17 @@ first TIFF that carries one (pixels per cm, as written by `stitch_bzx.py`,
 or ImageJ metadata in microns); 72-dpi defaults (BZ-X stitched files) are
 ignored and the typed value is used. The bar label is kept inside the cell.
 
+**Columns / channels** (Layout tab). Each image of a row belongs to a column
+named by `collage_engine.column_key`: `brightfield`, `fluorescence`,
+`fluorescence_ch4_cy5` … (from the stitched file names), `overlay`, or in
+plain folders the file name without the row name. Per column: show or hide,
+header text, order, and for fluorescence channels whether they go into the
+merge (`columns_shown`, `overlay_channels`). Hidden columns are left out of
+the figure only; contrast stretches are still computed per full column, so
+a column looks the same whichever others are shown. Merge colours: the first
+channel in the merge takes the colour chosen on the Source tab, further
+ones magenta, cyan, red. The choices are part of a saved collage.
+
 **Output.** PNG / WEBP (transparent background possible), TIFF (LZW) /
 JPEG (flattened onto white), with the chosen DPI. *Batch* writes one figure
 per subfolder of a chosen folder.

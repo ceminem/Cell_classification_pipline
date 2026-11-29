@@ -295,6 +295,13 @@ class CollageGUI:
 
     def _build_layout(self):
         f = self.t_lay
+        cb = ttk.LabelFrame(f, text="Columns / channels  (tick = show; header text; "
+                                    "in merge; arrows = order)")
+        cb.pack(fill="x", padx=6, pady=6)
+        self.col_box = ttk.Frame(cb)
+        self.col_box.pack(fill="x", padx=6, pady=4)
+        self.col_order, self.col_show, self.col_inov, self.col_header = [], {}, {}, {}
+        ttk.Label(self.col_box, text="Choose a folder first.", foreground="#666").pack(anchor="w")
         b = ttk.LabelFrame(f, text="Arrangement")
         b.pack(fill="x", padx=6, pady=6)
 
@@ -356,8 +363,12 @@ class CollageGUI:
         self.collabels_var = tk.StringVar(value="Brightfield, Calcein, Merge")
         e = ttk.Entry(r, textvariable=self.collabels_var)
         e.pack(fill="x", pady=3)
-        e.bind("<FocusOut>", lambda ev: self._request_preview())
-        e.bind("<Return>", lambda ev: self._request_preview())
+        e.bind("<FocusOut>", lambda ev: self._headers_from_entry())
+        e.bind("<Return>", lambda ev: self._headers_from_entry())
+        ttk.Label(r, foreground="#666", font=("Segoe UI", 8),
+                  text="One per SHOWN column, in order. Which columns are shown, their "
+                       "order and their headers can also be set on the Layout tab.")\
+            .pack(anchor="w")
 
         self._num_row(b, "Header font scale:", "col_font_scale", "0.09")
         self._num_row(b, "Header margin (px):", "col_margin", "12")
@@ -577,6 +588,8 @@ class CollageGUI:
         px = 0.0
         for r in self.rows:
             for p in r["images"]:
+                if not isinstance(p, str):           # the merge column
+                    continue
                 px = ce.file_px_per_um(p)
                 if px:
                     break
@@ -590,6 +603,7 @@ class CollageGUI:
         if px:
             self.ppum_var.set(f"{px:.4f}")
             notes.append(f"calibration from the images: {px:.4f} px/µm")
+        self._columns_from_rows()
         self._scan_note = " · ".join(notes)
         if notes:
             self.info.config(text=self._scan_note[:1].upper() + self._scan_note[1:] + ".")
@@ -852,8 +866,15 @@ class CollageGUI:
             except ValueError:
                 bar_rows = "all"
 
+        shown = ov = None
+        if self.col_order:
+            shown = [k for k in self.col_order if self.col_show[k].get()]
+            ov = [k for k in self.col_order if k in self.col_inov and self.col_inov[k].get()]
+            col = [self.col_header[k].get().strip() for k in shown]
         cfg = ce.CollageConfig(
             main_folder=folder,
+            columns_shown=shown,
+            overlay_channels=ov,
             label_overrides=labels,
             blocks_across=int(self.blocks_var.get()),
             block_gap=self._num(self.block_gap_var, 80, False),
@@ -1142,7 +1163,137 @@ def _project_methods():
                       "images": r["images"], "enabled": bool(enabled.get(r["name"], True))}
                      for r in rows],
             "mask_text": mask,
+            "columns": {"order": list(self.col_order),
+                        "shown": [k for k in self.col_order if self.col_show[k].get()],
+                        "overlay": [k for k in self.col_order
+                                    if k in self.col_inov and self.col_inov[k].get()],
+                        "headers": {k: v.get() for k, v in self.col_header.items()}}
+                       if self.col_order and rows is self.rows else None,
         }
+
+    # ---- columns / channels ----
+    def _columns_from_rows(self, fresh=False):
+        """(Re)build the column list from the rows; keeps the choices made for
+        columns that are still there."""
+        keys = ce.column_keys(self.rows)
+        old = {} if fresh else {k: (self.col_show[k].get(), self.col_header[k].get(),
+                                    self.col_inov[k].get() if k in self.col_inov else True)
+                                for k in self.col_order}
+        items = [x.strip() for x in self.collabels_var.get().split(",") if x.strip()]
+        order = [k for k in self.col_order if k in keys] if not fresh else []
+        order += [k for k in keys if k not in order]
+        defaults = self._default_headers(order, items)
+        self.col_order = order
+        self.col_show = {k: tk.BooleanVar(value=old.get(k, (True,))[0]) for k in order}
+        self.col_header = {k: tk.StringVar(value=old[k][1] if k in old else defaults[k])
+                           for k in order}
+        self.col_inov = {k: tk.BooleanVar(value=old.get(k, (0, 0, True))[2]) for k in order
+                         if k.startswith("fluorescence") or (k not in ("brightfield", "overlay")
+                                                             and "overlay" in order)}
+        self._draw_columns()
+        self._headers_to_entry()
+
+    @staticmethod
+    def _default_headers(keys, items):
+        """Headers from the comma list: by position when the numbers match,
+        else brightfield = first, merge = last, fluorescence in between."""
+        if len(items) == len(keys):
+            return dict(zip(keys, items))
+        out, mid = {}, list(items[1:-1]) if len(items) > 2 else []
+        for k in keys:
+            if k == "brightfield" and items:
+                out[k] = items[0]
+            elif k == "overlay" and len(items) > 1:
+                out[k] = items[-1]
+            elif k.startswith("fluorescence") and mid:
+                out[k] = mid.pop(0)
+            else:
+                out[k] = ce.column_title(k)
+        return out
+
+    def _draw_columns(self):
+        for w in self.col_box.winfo_children():
+            w.destroy()
+        if not self.col_order:
+            ttk.Label(self.col_box, text="Choose a folder first.", foreground="#666").pack(anchor="w")
+            return
+        for i, k in enumerate(self.col_order):
+            fr = ttk.Frame(self.col_box)
+            fr.pack(fill="x", pady=1)
+            ttk.Checkbutton(fr, text=ce.column_title(k), variable=self.col_show[k], width=16,
+                            command=self._columns_changed).pack(side="left")
+            e = ttk.Entry(fr, textvariable=self.col_header[k], width=16)
+            e.pack(side="left", padx=4)
+            e.bind("<FocusOut>", lambda ev: self._columns_changed())
+            e.bind("<Return>", lambda ev: self._columns_changed())
+            ToolTip(e, "Header shown above this column")
+            if k in self.col_inov:
+                c = ttk.Checkbutton(fr, text="in merge", variable=self.col_inov[k],
+                                    command=self._columns_changed)
+                c.pack(side="left", padx=4)
+                ToolTip(c, "Use this channel in the merge (overlay) column")
+            ttk.Button(fr, text="\u25B2", width=2,
+                       command=lambda i=i: self._column_move(i, -1)).pack(side="right")
+            ttk.Button(fr, text="\u25BC", width=2,
+                       command=lambda i=i: self._column_move(i, +1)).pack(side="right", padx=2)
+        n_fl = sum(1 for k in self.col_order if k.startswith("fluorescence"))
+        if "overlay" in self.col_order and n_fl > 1:
+            ttk.Label(self.col_box, foreground="#666", font=("Segoe UI", 8),
+                      text=f"Merge colours: first channel in the merge = '{self.ovcol_var.get()}' "
+                           "(Source tab), the next ones magenta, cyan, red.")\
+                .pack(anchor="w", pady=(2, 0))
+
+    def _column_move(self, i, d):
+        j = i + d
+        if 0 <= j < len(self.col_order):
+            self.col_order[i], self.col_order[j] = self.col_order[j], self.col_order[i]
+            self._draw_columns()
+            self._columns_changed()
+
+    def _columns_changed(self):
+        self._headers_to_entry()
+        self._request_preview()
+
+    def _headers_to_entry(self):
+        """The comma list on the Labels tab = headers of the shown columns."""
+        if self.col_order:
+            self.collabels_var.set(", ".join(self.col_header[k].get().strip()
+                                             for k in self.col_order if self.col_show[k].get()))
+
+    def _headers_from_entry(self, preview=True):
+        items = [x.strip() for x in self.collabels_var.get().split(",")]
+        shown = [k for k in self.col_order if self.col_show[k].get()]
+        for k, t in zip(shown, items):
+            self.col_header[k].set(t)
+        if preview:
+            self._request_preview()
+
+    def _columns_restore(self, cols, cfg):
+        """Column choices of a reopened collage (older ones: from the config)."""
+        order = [k for k in (cols.get("order") or []) if k in self.col_order]
+        self.col_order = order + [k for k in self.col_order if k not in order]
+        shown = cols.get("shown", cfg.get("columns_shown"))
+        if shown is not None:
+            for k in self.col_order:
+                self.col_show[k].set(k in shown)
+            if not cols.get("order"):
+                self.col_order = [k for k in shown if k in self.col_order] + \
+                                 [k for k in self.col_order if k not in shown]
+        ov = cols.get("overlay", cfg.get("overlay_channels"))
+        if ov is not None:
+            for k, v in self.col_inov.items():
+                v.set(k in ov)
+        heads = cols.get("headers") or {}
+        if heads:
+            for k, v in heads.items():
+                if k in self.col_header:
+                    self.col_header[k].set(v)
+        elif cfg.get("column_labels"):
+            for k, t in zip([k for k in self.col_order if self.col_show[k].get()],
+                            cfg["column_labels"]):
+                self.col_header[k].set(t)
+        self._draw_columns()
+        self._headers_to_entry()
 
     def _open_collage_dialog(self):
         p = filedialog.askopenfilename(
@@ -1209,8 +1360,15 @@ def _project_methods():
             r["label"] = lab
             hits += 1
         cols = (proj.get("config") or {}).get("column_labels")
-        if cols:
+        heads = ((proj.get("columns") or {}).get("headers")) or {}
+        if heads and self.col_order:
+            for k, v in heads.items():
+                if k in self.col_header:
+                    self.col_header[k].set(v)
+            self._headers_to_entry()
+        elif cols:
             self.collabels_var.set(", ".join(str(c) for c in cols))
+            self._headers_from_entry(preview=False)
         self._request_preview()
         self.info.config(text=f"Labels from {os.path.basename(path)}: {hits} of "
                               f"{len(self.rows)} rows" + (", column headers" if cols else "")
@@ -1436,6 +1594,9 @@ def _project_methods():
                 self._row_widget(r)
                 self.row_enabled[r["name"]].set(bool(src.get("enabled", True)))
             self._scanned = os.path.normcase(os.path.abspath(cfg.get("main_folder") or "."))
+            self._columns_from_rows(fresh=True)
+            cols = proj.get("columns") or {}
+            self._columns_restore(cols, cfg)
             self._fmt_changed()
         finally:
             self.auto_var.set(auto)

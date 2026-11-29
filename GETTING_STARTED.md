@@ -187,7 +187,12 @@ fluorescence, merge), row labels, column headers and a calibrated scale bar.
    is a column.
 2. Row labels: type them, or *From Sample names tab* to use the plate layout
    pasted there.
-3. **Layout** tab → *Same contrast stretch for each column*: makes dim
+3. **Layout** tab → *Columns / channels*: every channel found (brightfield,
+   each fluorescence channel such as GFP or Cy5, the merge) with a tick to
+   show it, its header text, *in merge* for the fluorescence channels, and
+   arrows for the order. E.g. untick Cy5 and its *in merge* to leave it out
+   completely, or keep it only in the merge.
+   *Same contrast stretch for each column*: makes dim
    fluorescence visible with ONE setting per column, so conditions stay
    comparable (the hand-over buttons switch it on). Files written by the
    analysis (masks, overlays) are skipped.

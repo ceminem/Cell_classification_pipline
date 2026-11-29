@@ -104,6 +104,13 @@ class CollageConfig:
     overlay_bf_percent: float = 60.0
     # one linear contrast stretch per COLUMN (same for every row, so rows stay
     # comparable): makes dim fluorescence visible without per-image tricks
+    # which columns (channels) to show, in this order - column keys as given
+    # by column_key(): "brightfield", "fluorescence", "fluorescence_ch3_cy5",
+    # "overlay", or for plain folders the file name without the row name.
+    # None = all, as found. overlay_channels: the fluorescence keys that go
+    # into the overlay (None = all of them).
+    columns_shown: Optional[list] = None
+    overlay_channels: Optional[list] = None
     column_contrast: bool = False
     contrast_low_pct: float = 0.1
     contrast_high_pct: float = 99.8
@@ -242,6 +249,79 @@ def discover_stitched(cfg: CollageConfig):
             rows.sort(key=lambda r: order.get(r["name"], len(order)))
         return rows, root
     return [], None
+
+
+def column_key(item, row_name=""):
+    """A name for the column an image belongs to, the same in every row:
+    brightfield / fluorescence[_ch...] / overlay for stitched images, else the
+    file name without the row's own name ("A1_DAPI.tif" in row A1 -> "dapi")."""
+    if isinstance(item, dict):
+        return "overlay"
+    fn = os.path.basename(str(item))
+    if STITCHED_BF.match(fn):
+        return "brightfield"
+    m = STITCHED_FL.match(fn)
+    if m:
+        return ("fluorescence" + (m.group("ch") or "")).lower()
+    stem = os.path.splitext(fn)[0]
+    low, rn = stem.lower(), str(row_name).split("/")[-1].lower()
+    if rn and low.startswith(rn):
+        low = low[len(rn):]
+    low = low.strip(" _-.")
+    return low or stem.lower()
+
+
+def column_title(key):
+    """Readable default header for a column key."""
+    if key == "brightfield":
+        return "Brightfield"
+    if key == "overlay":
+        return "Merge"
+    if key == "fluorescence":
+        return "Fluorescence"
+    if key.startswith("fluorescence_"):
+        return key[len("fluorescence_"):].replace("_", " ").upper()
+    return key.replace("_", " ")
+
+
+def column_keys(rows):
+    """All column keys of these rows, in the order they first appear."""
+    out = []
+    for r in rows:
+        for it in r["images"]:
+            k = column_key(it, r["name"])
+            if k not in out:
+                out.append(k)
+    return out
+
+
+def apply_columns(rows, cfg):
+    """Rows with only the chosen columns, in the chosen order, and the overlay
+    built from the chosen fluorescence channels. Every kept image remembers
+    its original column ("orig_cols") so contrast stretches and overlays
+    still use the statistics of the full column."""
+    shown = cfg.columns_shown
+    ov = cfg.overlay_channels
+    out = []
+    for r in rows:
+        keyed = []
+        for i, it in enumerate(r["images"]):
+            k = column_key(it, r["name"])
+            if isinstance(it, dict) and ov is not None:
+                keep = [j for j, f in enumerate(it.get("fl") or []) if column_key(f, r["name"]) in ov]
+                it = dict(it)
+                cols = it.get("fl_cols") or []
+                it["fl"] = [it["fl"][j] for j in keep]
+                it["fl_cols"] = [cols[j] for j in keep if j < len(cols)]
+            keyed.append((k, i, it))
+        if shown is not None:
+            pos = {k: n for n, k in enumerate(shown)}
+            keyed = sorted((x for x in keyed if x[0] in pos), key=lambda x: pos[x[0]])
+        rr = dict(r)
+        rr["images"] = [x[2] for x in keyed]
+        rr["orig_cols"] = [x[1] for x in keyed]
+        out.append(rr)
+    return out
 
 
 def discover_rows(cfg: CollageConfig):
@@ -526,6 +606,7 @@ def build_row_info(rows, cfg, scale=1.0):
         cw = max(1, int(round(float(cw) * scale)))
         ch = max(1, int(round(float(ch) * scale)))
         info.append({"label": r["label"], "images": r["images"],
+                     "orig_cols": r.get("orig_cols") or list(range(len(r["images"]))),
                      "cell_w": cw, "cell_h": ch, "cols": len(r["images"])})
     return info
 
@@ -539,8 +620,9 @@ def render(cfg: CollageConfig, scale=1.0, rows=None, progress=None):
     keystroke.
     """
     rows = rows if rows is not None else discover_rows(cfg)
-    blocks = split_into_blocks(rows, cfg.blocks_across)
     luts = column_luts(rows, cfg) if cfg.column_contrast else None
+    rows = [r for r in apply_columns(rows, cfg) if r["images"]]
+    blocks = split_into_blocks(rows, cfg.blocks_across)
 
     pad = max(1, int(round(cfg.outer_pad * scale)))
     block_gap = max(1, int(round(cfg.block_gap * scale)))
@@ -658,8 +740,9 @@ def render(cfg: CollageConfig, scale=1.0, rows=None, progress=None):
                             # a no-op for other formats. Only used for previews.
                             img.draft("RGB", draft_to)
                         img = img.convert("RGB") if img.mode != "RGB" else img
-                        if luts and col_idx < len(luts):
-                            img = img.point(luts[col_idx])
+                        oc = r["orig_cols"][col_idx] if col_idx < len(r["orig_cols"]) else col_idx
+                        if luts and oc < len(luts):
+                            img = img.point(luts[oc])
                     fitted = (fit_cover(img, cw, ch) if cfg.fit_mode == "cover"
                               else fit_contain(img, cw, ch)).convert("RGBA")
                     if cfg.fit_mode == "contain":

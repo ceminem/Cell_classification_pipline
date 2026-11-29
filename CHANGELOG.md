@@ -11,6 +11,12 @@ stitched images are now segmented at full size: cell numbers (and therefore
 percentages) of stitched fields change after re-segmenting.
 
 ### Added
+- **Collage: choose the channels**: Layout tab → *Columns / channels* lists
+  every column found (brightfield, each fluorescence channel, merge) with
+  show/hide, header text, *in merge* per fluorescence channel and order
+  arrows; stored in saved collages. The comma header list on the Labels tab
+  follows the shown columns. Fixed: scanning stitched images without a
+  calibration crashed on the merge column.
 - **Reopen a saved collage**: every collage image (PNG/TIFF/JPEG/WEBP) now
   carries its settings, all rows, order, labels and ticks. *Open collage…*,
   drag & drop onto the builder (also in the pipeline window) or Ctrl+V with
