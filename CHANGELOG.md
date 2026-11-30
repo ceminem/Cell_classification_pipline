@@ -11,6 +11,9 @@ stitched images are now segmented at full size: cell numbers (and therefore
 percentages) of stitched fields change after re-segmenting.
 
 ### Added
+- **Collage: line breaks in labels**: `|` breaks a row label or column header
+  at that place; *Wrap after (characters)* on the Labels tab wraps long row
+  labels between words. Narrower label column for long names.
 - **Collage: choose the channels**: Layout tab → *Columns / channels* lists
   every column found (brightfield, each fluorescence channel, merge) with
   show/hide, header text, *in merge* per fluorescence channel and order

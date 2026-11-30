@@ -186,7 +186,9 @@ fluorescence, merge), row labels, column headers and a calibrated scale bar.
    brightfield under it at 60 %). Other folders: every image of a subfolder
    is a column.
 2. Row labels: type them, or *From Sample names tab* to use the plate layout
-   pasted there.
+   pasted there. Long labels: **Labels** tab → *Wrap after (characters)*
+   breaks them between words; a `|` in a label breaks the line exactly there
+   (`GFP 5% NaAc | lipid mix -SM102 | 1.66 uL`), also in column headers.
 3. **Layout** tab → *Columns / channels*: every channel found (brightfield,
    each fluorescence channel such as GFP or Cy5, the merge) with a tick to
    show it, its header text, *in merge* for the fluorescence channels, and

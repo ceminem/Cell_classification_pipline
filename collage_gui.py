@@ -385,6 +385,12 @@ class CollageGUI:
         ac.pack(side="left")
         ac.bind("<<ComboboxSelected>>", lambda e: self._request_preview())
 
+        self._num_row(c, "Wrap after (characters):", "row_wrap", "0")
+        ttk.Label(c, foreground="#666", font=("Segoe UI", 8), justify="left", wraplength=420,
+                  text="Long labels break between words after about this many characters "
+                       "(0 = one line). Type | in a label for a line break at exactly that "
+                       "place, e.g.  GFP 5% NaAc | lipid mix -SM102 | 1.66 uL  - also in "
+                       "column headers.").pack(anchor="w", padx=10, pady=(0, 4))
         self._num_row(c, "Label column width:", "row_label_w", "auto")
         self._num_row(c, "Row font scale:", "row_font_scale", "0.09")
         self._color_row(c, "Row label colour:", "row_color", (20, 20, 20))
@@ -892,6 +898,7 @@ class CollageGUI:
             row_label_font_scale=float(self._num(self.row_font_scale_var, 0.09, False)),
             row_label_color=tuple(self.row_color_rgb) + (255,),
             row_label_align=self.align_var.get(),
+            row_label_wrap=int(self._num(self.row_wrap_var, 0, False) or 0),
             scale_bar_enabled=self.bar_on_var.get(),
             scale_bar_column=int(self._num(self.bar_col_var, -1, False)),
             scale_bar_rows=bar_rows,
@@ -1101,6 +1108,7 @@ _CFG_VARS = [
     ("row_label_w", "row_label_w_var", "num"),
     ("row_label_font_scale", "row_font_scale_var", "num"),
     ("row_label_color", "row_color", "rgb"), ("row_label_align", "align_var", "str"),
+    ("row_label_wrap", "row_wrap_var", "num"),
     ("scale_bar_enabled", "bar_on_var", "bool"), ("scale_bar_column", "bar_col_var", "num"),
     ("scale_bar_rows", "barrows_var", "rows"),
     ("scale_bar_length_um", "bar_um_var", "num"),

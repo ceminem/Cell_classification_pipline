@@ -1600,6 +1600,12 @@ first TIFF that carries one (pixels per cm, as written by `stitch_bzx.py`,
 or ImageJ metadata in microns); 72-dpi defaults (BZ-X stitched files) are
 ignored and the typed value is used. The bar label is kept inside the cell.
 
+**Line breaks in labels.** `|` in a row label or column header starts a new
+line there; *Wrap after (characters)* (`row_label_wrap`, 0 = off) also breaks
+longer row labels between words (a single longer word stays whole). Lines
+keep the chosen alignment and are centred on the row; the label column is as
+wide as the longest line.
+
 **Columns / channels** (Layout tab). Each image of a row belongs to a column
 named by `collage_engine.column_key`: `brightfield`, `fluorescence`,
 `fluorescence_ch4_cy5` … (from the stitched file names), `overlay`, or in

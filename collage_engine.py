@@ -128,6 +128,10 @@ class CollageConfig:
     row_label_font_scale: float = 0.09
     row_label_color: tuple = (20, 20, 20, 255)
     row_label_align: str = "right"
+    # line breaks in row labels: "|" in a label always breaks there; with
+    # row_label_wrap > 0 longer labels are also wrapped between words after
+    # about that many characters (0 = one line)
+    row_label_wrap: int = 0
 
     # --- scale bar ---
     scale_bar_enabled: bool = True
@@ -539,9 +543,32 @@ def compute_display_scale(sw, sh, tw, th, mode):
     return min(tw / sw, th / sh, 1.0)
 
 
+def line_spacing(font):
+    return max(2, int(round(getattr(font, "size", 20) * 0.22)))
+
+
 def text_size(draw, text, font):
-    b = draw.textbbox((0, 0), text, font=font)
+    if "\n" in text:
+        b = draw.multiline_textbbox((0, 0), text, font=font, spacing=line_spacing(font))
+    else:
+        b = draw.textbbox((0, 0), text, font=font)
     return b[2] - b[0], b[3] - b[1]
+
+
+def wrap_label(text, chars=0):
+    """Line breaks for a label: at every "|" (or newline) and, with chars > 0,
+    between words so that no line is much longer than chars characters (a
+    single longer word stays whole)."""
+    import textwrap
+    parts = [p.strip() for p in re.split(r"\s*(?:\||\n)\s*", str(text or ""))]
+    lines = []
+    for p in parts:
+        if chars and chars > 0 and len(p) > chars:
+            lines += textwrap.wrap(p, width=int(chars), break_long_words=False,
+                                   break_on_hyphens=False) or [p]
+        else:
+            lines.append(p)
+    return "\n".join(lines)
 
 
 def native_cell_size(paths):
@@ -664,7 +691,8 @@ def render(cfg: CollageConfig, scale=1.0, rows=None, progress=None):
         # row label column width
         if cfg.row_label_w == "auto":
             probe = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
-            longest = max((text_size(probe, r["label"], r["row_font"])[0] for r in ri), default=0)
+            longest = max((text_size(probe, wrap_label(r["label"], cfg.row_label_wrap),
+                                     r["row_font"])[0] for r in ri), default=0)
             label_w = longest + int(round(cfg.row_label_w_padding * scale)) * 2
         else:
             label_w = int(round(float(cfg.row_label_w) * scale))
@@ -706,7 +734,8 @@ def render(cfg: CollageConfig, scale=1.0, rows=None, progress=None):
                           if cfg.scale_bar_column < 0 else cfg.scale_bar_column)
 
             # row label
-            tw, th = text_size(draw, r["label"], r["row_font"])
+            text = wrap_label(r["label"], cfg.row_label_wrap)
+            tw, th = text_size(draw, text, r["row_font"])
             x0 = bx
             x1 = bx + block["label_w"] - max(2, int(round(12 * scale)))
             if cfg.row_label_align == "right":
@@ -715,8 +744,18 @@ def render(cfg: CollageConfig, scale=1.0, rows=None, progress=None):
                 lx = x0 + (block["label_w"] - tw) // 2
             else:
                 lx = x0
-            draw.text((lx, y + (ch - th) // 2), r["label"],
-                      font=r["row_font"], fill=cfg.row_label_color)
+            if "\n" in text:
+                bb = draw.multiline_textbbox((0, 0), text, font=r["row_font"],
+                                             spacing=line_spacing(r["row_font"]))
+                draw.multiline_text((lx - bb[0], y + (ch - th) // 2 - bb[1]), text,
+                                    font=r["row_font"], fill=cfg.row_label_color,
+                                    spacing=line_spacing(r["row_font"]),
+                                    align=cfg.row_label_align
+                                    if cfg.row_label_align in ("left", "center", "right")
+                                    else "right")
+            else:
+                draw.text((lx, y + (ch - th) // 2), text,
+                          font=r["row_font"], fill=cfg.row_label_color)
 
             x = bx + block["label_w"]
             for col_idx, fpath in enumerate(r["images"]):
@@ -758,9 +797,14 @@ def render(cfg: CollageConfig, scale=1.0, rows=None, progress=None):
                 # block when repeat_column_labels is on
                 show_headers = row_idx == 0 and (cfg.repeat_column_labels or b_idx == 0)
                 if cfg.column_labels and show_headers and col_idx < len(cfg.column_labels):
-                    draw.text((x + col_margin, y + col_margin),
-                              cfg.column_labels[col_idx],
-                              font=col_font, fill=cfg.column_label_color)
+                    head = wrap_label(cfg.column_labels[col_idx])
+                    if "\n" in head:
+                        draw.multiline_text((x + col_margin, y + col_margin), head,
+                                            font=col_font, fill=cfg.column_label_color,
+                                            spacing=line_spacing(col_font))
+                    else:
+                        draw.text((x + col_margin, y + col_margin), head,
+                                  font=col_font, fill=cfg.column_label_color)
 
                 if wants_bar and col_idx == target_col and sw:
                     ds = compute_display_scale(sw, sh, cw, ch, cfg.fit_mode)
